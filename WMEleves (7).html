@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WMEleves — Gestion des élèves</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{font:13px "Segoe UI",Arial,sans-serif;background:#eef1f5;color:#1f2937;display:flex;flex-direction:column}
+.title{background:#14365c;color:#fff;padding:8px 14px;font-weight:600;font-size:15px}
+.bar{display:flex;flex-wrap:wrap;gap:4px;padding:6px 10px;background:#fff;border-bottom:1px solid #cbd5e1}
+button{font:inherit;padding:6px 12px;border:1px solid #cbd5e1;border-radius:4px;background:#f8fafc;cursor:pointer}
+button:hover{background:#e2e8f0}button:disabled{opacity:.4;cursor:default}
+.main{flex:1;display:flex;min-height:0}
+nav{width:185px;background:#1e293b;overflow-y:auto;padding:8px 0;flex:none}
+nav button{display:flex;justify-content:space-between;width:100%;border:0;border-radius:0;background:none;color:#cbd5e1;text-align:left;padding:9px 14px}
+nav button:hover{background:#334155}nav button.active{background:#2563eb;color:#fff}
+section{flex:1;display:flex;flex-direction:column;padding:10px;gap:8px;min-width:0}
+h2{font-size:16px}
+#search{padding:7px 10px;border:1px solid #cbd5e1;border-radius:4px;font:inherit}
+.grid{flex:1;overflow:auto;background:#fff;border:1px solid #cbd5e1}
+table{width:100%;border-collapse:collapse;white-space:nowrap}
+th{position:sticky;top:0;background:#e2e8f0;text-align:left;cursor:pointer}
+th,td{padding:6px 10px;border:1px solid #e2e8f0}
+tbody tr{cursor:pointer}tbody tr:nth-child(even){background:#f8fafc}
+tbody tr.sel{background:#bfdbfe}
+.status{background:#14365c;color:#fff;padding:3px 12px;font-size:12px}
+dialog{margin:auto;border:0;border-radius:8px;width:min(600px,94vw);box-shadow:0 10px 40px #0006}
+dialog::backdrop{background:#0005}
+dialog h3{background:#14365c;color:#fff;padding:10px 14px}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;padding:14px}
+.fields label{display:flex;flex-direction:column;gap:3px;color:#475569}
+.fields input,.fields select{font:inherit;padding:7px;border:1px solid #cbd5e1;border-radius:4px}
+.fields input:focus{outline:2px solid #2563eb}
+.foot{display:flex;justify-content:flex-end;gap:8px;padding:0 14px 14px}
+.primary{background:#2563eb;color:#fff;border-color:#2563eb}.primary:hover{background:#1d4ed8}
+@media(max-width:700px){nav{width:120px}}
+@media print{.title,.bar,nav,.status,#search{display:none}html,body{height:auto;overflow:visible;background:#fff}.main,section,.grid{display:block;overflow:visible;border:0}th{position:static}}
+.login{position:fixed;inset:0;z-index:10;background:#14365c;display:flex;align-items:center;justify-content:center}
+.login[hidden]{display:none}
+.login form{background:#fff;border-radius:8px;padding:22px;width:min(340px,92vw);display:flex;flex-direction:column;gap:10px}
+.login input{font:inherit;padding:9px;border:1px solid #cbd5e1;border-radius:4px}
+#lerr{color:#dc2626;min-height:1em}
+</style></head><body>
+<div class="login" id="login"><form id="lform"><h2 id="ltitle">Connexion</h2>
+<input id="luser" placeholder="Nom d'utilisateur" required autocomplete="off">
+<input id="lpass" type="password" placeholder="Mot de passe" required>
+<input id="lpass2" type="password" placeholder="Confirmer le mot de passe">
+<div id="lerr"></div><button class="primary" id="lok">Entrer</button><button type="button" id="lswitch">Créer un nouveau compte</button></form></div>
+<div class="title">WMEleves — Gestion des élèves</div>
+<div class="bar">
+ <button id="bNew">➕ Nouveau (Alt+N)</button>
+ <button id="bEdit">✏️ Modifier</button>
+ <button id="bDel">🗑️ Supprimer</button>
+ <button id="bPrint">🖨️ Imprimer</button>
+ <button id="bExp">💾 Sauvegarder</button>
+ <button id="bImp">📂 Restaurer</button>
+ <button id="bOut">🚪 Déconnexion</button>
+ <input type="file" id="file" accept=".json" hidden>
+</div>
+<div class="main">
+ <nav id="nav"></nav>
+ <section><h2 id="head"></h2><input id="search" placeholder="Rechercher...">
+  <div class="grid"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div></section>
+</div>
+<div class="status" id="status"></div>
+<dialog id="dlg"><form method="dialog" id="form"><h3 id="dtitle"></h3><div class="fields" id="fields"></div>
+<div class="foot"><button type="button" id="bCancel">Annuler</button><button type="submit" class="primary">Enregistrer</button></div></form></dialog>
+<script>
+const KEY='wmeleves_desktop_v1';
+const T={
+ Eleves:['Élèves',['nom','prenom','dateNaiss','ecole','niveau','mention','lieu','transport','annee','redoublant']],
+ Ecoles:['Écoles',['nom','adresse','ville','telephone']],
+ Annees:["Années d'étude",['libelle']],
+ Niveaux:["Niveaux d'étude",['libelle']],
+ Mentions:['Mentions',['libelle']],
+ Lieux:['Lieux',['nom','ville']],
+ Transporteurs:['Transporteurs',['nom','telephone']],
+ Caisses:['Caisses',['libelle','montant']],
+ Reglements:['Règlements',['eleve','montant','date','libelle']],
+ Achira:['Achira',['nom','valeur']],
+ Parametres:['Paramètres',['cle','valeur']],
+ Utilisateurs:['Utilisateurs',['login','nom','role']]
+};
+const LABEL={id:'N°',nom:'Nom',prenom:'Prénom',dateNaiss:'Date de naissance',ecole:'École',niveau:'Niveau',mention:'Mention',lieu:'Lieu',transport:'Transport',annee:'Année',adresse:'Adresse',ville:'Ville',telephone:'Téléphone',libelle:'Libellé',montant:'Montant',eleve:'Élève',date:'Date',valeur:'Valeur',cle:'Clé',login:'Identifiant',role:'Rôle',redoublant:'Redoublant'};
+/* champ -> [table source, champs affichés] */
+const LIST={ecole:['Ecoles',['nom']],niveau:['Niveaux',['libelle']],mention:['Mentions',['libelle']],lieu:['Lieux',['nom']],transport:['Transporteurs',['nom']],annee:['Annees',['libelle']],eleve:['Eleves',['nom','prenom']]};
+const DATES=['dateNaiss','date'];
+const $=id=>document.getElementById(id);
+const el=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
+/* 24122006 ou 24/12/2006 -> 2006-12-24 */
+function iso(v){const m=String(v||'').match(/^(\d{2})\/?(\d{2})\/?(\d{4})$/);return m?m[3]+'-'+m[2]+'-'+m[1]:String(v||'')}
+function show(f,v){if(DATES.includes(f)){const m=String(v||'').match(/^(\d{4})-(\d\d)-(\d\d)$/);if(m)return m[3]+'/'+m[2]+'/'+m[1]}return v??''}
+const NIVEAUX=['Préparatoire','1AP','2AP','3AP','4AP','5AP','1AM','2AM','3AM','4AM','1AS','2AS','3AS'];
+const WILAYAS="Adrar|Chlef|Laghouat|Oum El Bouaghi|Batna|Béjaïa|Biskra|Béchar|Blida|Bouira|Tamanrasset|Tébessa|Tlemcen|Tiaret|Tizi Ouzou|Alger|Djelfa|Jijel|Sétif|Saïda|Skikda|Sidi Bel Abbès|Annaba|Guelma|Constantine|Médéa|Mostaganem|M'Sila|Mascara|Ouargla|Oran|El Bayadh|Illizi|Bordj Bou Arréridj|Boumerdès|El Tarf|Tindouf|Tissemsilt|El Oued|Khenchela|Souk Ahras|Tipaza|Mila|Aïn Defla|Naâma|Aïn Témouchent|Ghardaïa|Relizane|Timimoun|Bordj Badji Mokhtar|Ouled Djellal|Béni Abbès|In Salah|In Guezzam|Touggourt|Djanet|El M'Ghair|El Meniaa|Aflou|Barika|El Kantara|Bir El Ater|El Aricha|Ksar Chellala|Aïn Oussera|Messaad|Ksar El Boukhari|Bou Saâda|El Abiodh Sidi Cheikh".split('|');
+function clean(d){const o={};for(const k in T){o[k]=Array.isArray(d&&d[k])?d[k]:[];o[k].forEach(r=>DATES.forEach(f=>{if(r[f])r[f]=iso(r[f])}))}if(!o.Niveaux.length)o.Niveaux=NIVEAUX.map((n,i)=>({id:i+1,libelle:n}));o.Eleves.forEach(r=>ajouterEcole(o,r.ecole));return o}
+function ajouterEcole(d,nom){nom=String(nom||'').trim();if(!nom)return '';const x=d.Ecoles.find(e=>String(e.nom).toLowerCase()===nom.toLowerCase());if(x)return x.nom;d.Ecoles.push({id:Math.max(0,...d.Ecoles.map(e=>Number(e.id)||0))+1,nom,adresse:'',ville:'',telephone:''});return nom}
+let brut=null;try{brut=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+const store={Utilisateurs:(brut&&brut.Utilisateurs)||[],data:(brut&&brut.data)||{},ancien:brut&&(brut.data?brut.ancien:brut)};
+let moi=null,creation=false;
+let db=clean();db.Utilisateurs=store.Utilisateurs;
+let cur='Eleves',sel=null,editing=null,sort=['id',1];
+function sansComptes(){const d={...db};delete d.Utilisateurs;return d}
+function save(){store.Utilisateurs=db.Utilisateurs;if(moi)store.data[moi.id]=sansComptes();try{localStorage.setItem(KEY,JSON.stringify(store))}catch(e){alert('Enregistrement impossible. Faites une sauvegarde.')}}
+function render(){
+ const nav=$('nav');nav.innerHTML='';
+ for(const k in T){if(!admin()&&RESERVE.includes(k))continue;const b=el('button');b.append(el('span',T[k][0]),el('span',db[k].length));if(k===cur)b.className='active';b.onclick=()=>{cur=k;sel=null;sort=['id',1];$('search').value='';render()};nav.append(b)}
+ const cols=['id',...T[cur][1]],q=$('search').value.toLowerCase();
+ const rows=db[cur].filter(r=>cols.some(f=>String(show(f,r[f])).toLowerCase().includes(q)))
+  .sort((a,b)=>String(a[sort[0]]??'').localeCompare(String(b[sort[0]]??''),'fr',{numeric:true})*sort[1]);
+ if(!rows.some(r=>r.id===sel))sel=null;
+ $('head').textContent=T[cur][0];
+ const h=el('tr');cols.forEach(f=>{const th=el('th',LABEL[f]+(sort[0]===f?(sort[1]>0?' ▲':' ▼'):''));th.onclick=()=>{sort=[f,sort[0]===f?-sort[1]:1];render()};h.append(th)});
+ $('thead').replaceChildren(h);
+ $('tbody').replaceChildren(...rows.map(r=>{const tr=el('tr');cols.forEach(f=>tr.append(el('td',show(f,r[f]))));if(r.id===sel)tr.className='sel';
+  tr.onclick=()=>{sel=r.id;[...$('tbody').children].forEach(x=>x.className=x===tr?'sel':'');buttons()};tr.ondblclick=()=>{sel=r.id;open(r)};return tr}));
+ $('status').textContent=rows.length+' enregistrement(s) — double-clic pour modifier';
+ buttons();
+}
+function buttons(){$('bEdit').disabled=$('bDel').disabled=sel===null}
+function open(r){
+ editing=r?r.id:null;
+ $('dtitle').textContent=(r?'Modifier':'Nouveau')+' — '+T[cur][0];
+ $('fields').replaceChildren(...T[cur][1].map(f=>{
+  const l=el('label',LABEL[f]),v=r?r[f]??'':'';
+  if(f==='niveau'){const s=el('select');s.name=f;
+   new Set(['',...db.Niveaux.map(x=>x.libelle).filter(Boolean),v]).forEach(n=>{const o=el('option',n||'— Choisir —');o.value=n;s.append(o)});
+   s.value=v;l.append(s);return l}
+  if(f==='ecole'){const s=el('select');s.name=f;
+   const opt=(val,txt)=>{const o=el('option',txt);o.value=val;return o};
+   s.append(opt('','— Choisir —'),...[...new Set([...db.Ecoles.map(x=>x.nom),v].filter(Boolean))].map(n=>opt(n,n)),opt('__new','➕ Nouvelle école...'));
+   s.value=v;let avant=v;
+   s.onchange=()=>{if(s.value!=='__new'){avant=s.value;return}
+    const nom=ajouterEcole(db,prompt('Nom de la nouvelle école :'));
+    if(!nom){s.value=avant;return}
+    save();render();if(![...s.options].some(o=>o.value===nom))s.insertBefore(opt(nom,nom),s.lastChild);s.value=avant=nom};
+   l.append(s);return l}
+  if(f==='lieu'||f==='ville'){const s=el('select');s.name=f;
+   const opt=(val,txt)=>{const o=el('option',txt);o.value=val;return o};
+   const w=WILAYAS.find(n=>n.toLowerCase()===String(v).toLowerCase())||v;
+   const autres=[...new Set([...(f==='lieu'?db.Lieux.map(x=>x.nom):[]),w])].filter(n=>n&&!WILAYAS.includes(n));
+   s.append(opt('','— Choisir —'),...WILAYAS.map((n,i)=>opt(n,String(i+1).padStart(2,'0')+' - '+n)),...autres.map(n=>opt(n,n)));
+   s.value=w;l.append(s);return l}
+  if(f==='role'){const s=el('select');s.name=f;['Utilisateur','Admin'].forEach(n=>s.append(el('option',n)));s.value=v||'Utilisateur';l.append(s);return l}
+  if(f==='redoublant'){const s=el('select');s.name=f;['Non','Oui'].forEach(n=>s.append(el('option',n)));s.value=v||'Non';l.append(s);return l}
+  const i=el('input');i.name=f;
+  if(DATES.includes(f)&&(!v||/^\d{4}-\d\d-\d\d$/.test(v)))i.type='date';
+  else if(f==='montant'&&!isNaN(v))i.type='number',i.step='any';
+  i.value=v||(!r&&cur==='Eleves'&&f==='annee'?anneeScolaire():'');l.append(i);
+  if(LIST[f]){const [src,keys]=LIST[f],d=el('datalist');d.id='dl_'+f;
+   new Set(db[src].map(x=>keys.map(k=>x[k]||'').join(' ').trim()).filter(Boolean)).forEach(n=>{const o=el('option');o.value=n;d.append(o)});
+   i.setAttribute('list',d.id);l.append(d)}
+  return l}));
+ if(cur==='Utilisateurs'){const l=el('label',r&&r.hash?'Nouveau mot de passe (vide = inchangé)':'Mot de passe'),i=el('input');i.name='mdp';i.type='password';l.append(i);$('fields').append(l)}
+ $('dlg').showModal();
+}
+$('form').onsubmit=async e=>{
+ e.preventDefault();
+ const o={};T[cur][1].forEach(f=>o[f]=$('form').elements[f].value.trim());
+ if(!Object.entries(o).some(([f,v])=>v&&f!=='redoublant'&&f!=='role')){alert('Remplissez au moins un champ.');return}
+ if(cur==='Utilisateurs'){
+  const mdp=$('form').elements.mdp.value,old=db[cur].find(r=>r.id===editing);
+  if(!o.login){alert("Le nom d'utilisateur est obligatoire.");return}
+  if(db[cur].some(r=>r.id!==editing&&String(r.login).toLowerCase()===o.login.toLowerCase())){alert('Ce nom existe déjà.');return}
+  if(!mdp&&!(old&&old.hash)){alert('Saisissez un mot de passe.');return}
+  if(old&&dernierAdmin(old)&&o.role!=='Admin'){alert('Il faut garder au moins un Admin.');return}
+  if(mdp){o.sel=crypto.randomUUID();o.hash=await hacher(mdp,o.sel)}
+ }
+ if(editing===null){o.id=Math.max(0,...db[cur].map(r=>Number(r.id)||0))+1;db[cur].push(o);sel=o.id}
+ else Object.assign(db[cur].find(r=>r.id===editing),o);
+ $('dlg').close();save();render();
+};
+$('bCancel').onclick=()=>$('dlg').close();
+$('bNew').onclick=()=>open();
+$('bEdit').onclick=()=>open(db[cur].find(r=>r.id===sel));
+$('bDel').onclick=()=>{if(cur==='Utilisateurs'&&dernierAdmin(db[cur].find(r=>r.id===sel))){alert('Impossible de supprimer le dernier Admin.');return}if(cur==='Utilisateurs'&&sel===moi.id){alert('Vous ne pouvez pas supprimer votre propre compte.');return}if(confirm(cur==='Utilisateurs'?'Supprimer ce compte et toutes ses données ?':'Supprimer la ligne sélectionnée ?')){if(cur==='Utilisateurs')delete store.data[sel];db[cur]=db[cur].filter(r=>r.id!==sel);save();render()}};
+$('bPrint').onclick=()=>print();
+$('bExp').onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(sansComptes(),null,2)],{type:'application/json'}));a.download='wmeleves_'+moi.login.replace(/[^\p{L}\p{N}]+/gu,'_')+'_backup.json';a.click()};
+$('bImp').onclick=()=>$('file').click();
+$('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+ try{const d=JSON.parse(await f.text());if(!Object.keys(T).filter(k=>k!=='Utilisateurs').some(k=>Array.isArray(d[k])))throw 0;
+  if(!confirm('Remplacer les données actuelles par cette sauvegarde ?'))return;const users=db.Utilisateurs;db=clean(d);db.Utilisateurs=users;sel=null;save();render();passage()}catch(x){alert('Fichier invalide.')}};
+$('search').oninput=render;
+document.onkeydown=e=>{if(!moi||$('dlg').open)return;if(e.altKey&&e.code==='KeyN'){e.preventDefault();open()}};
+function anneeScolaire(){const d=new Date();return d.getMonth()>=8?d.getFullYear():d.getFullYear()-1}
+function passage(){
+ const an=anneeScolaire();
+ const liste=db.Eleves.filter(r=>parseInt(r.annee,10)<an&&NIVEAUX.includes(r.niveau));
+ if(!liste.length)return;
+ if(!confirm('Nouvelle année scolaire '+an+'/'+(an+1)+' : faire passer '+liste.length+' élève(s) au niveau suivant ?\n(Les redoublants restent au même niveau. Une sauvegarde sera téléchargée avant.)'))return;
+ $('bExp').click();
+ liste.forEach(r=>{let n=an-parseInt(r.annee,10);if(r.redoublant==='Oui')n--;
+  r.niveau=NIVEAUX[NIVEAUX.indexOf(r.niveau)+n]||'Terminé';r.redoublant='Non';
+  r.annee=String(r.annee).includes('/')?an+'/'+(an+1):String(an)});
+ save();render();
+}
+
+const RESERVE=['Utilisateurs'];
+function admin(){return !!moi&&moi.role==='Admin'}
+function comptes(){return db.Utilisateurs.filter(u=>u.hash)}
+function dernierAdmin(u){return !!u&&u.role==='Admin'&&comptes().filter(x=>x.role==='Admin').length===1}
+async function hacher(mdp,s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s+mdp));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+function app(){return document.querySelectorAll('body>.title,body>.bar,body>.main,body>.status')}
+function verrouiller(){
+ moi=null;sel=null;cur='Eleves';$('search').value='';const users=db.Utilisateurs;db=clean();db.Utilisateurs=users;
+ mode(false);
+ app().forEach(x=>{x.inert=true;x.style.visibility='hidden'});$('login').hidden=false;$('luser').focus();
+}
+function mode(c){
+ const premier=!comptes().length;creation=premier||c;
+ $('ltitle').textContent=premier?'Créer le compte Admin':creation?'Nouveau compte':'Connexion';
+ $('lpass2').hidden=!creation;$('lpass2').required=creation;
+ $('lok').textContent=creation?'Créer le compte':'Entrer';
+ $('lswitch').hidden=premier;$('lswitch').textContent=creation?"J'ai déjà un compte":'Créer un nouveau compte';
+ $('lform').reset();$('lerr').textContent='';
+}
+$('lswitch').onclick=()=>mode(!creation);
+$('lform').onsubmit=async e=>{
+ e.preventDefault();
+ const nom=$('luser').value.trim(),mdp=$('lpass').value;let u;
+ if(creation){
+  if(!nom){$('lerr').textContent="Saisissez un nom d'utilisateur.";return}
+  if(db.Utilisateurs.some(r=>String(r.login).toLowerCase()===nom.toLowerCase())){$('lerr').textContent='Ce nom existe déjà.';return}
+  if(mdp!==$('lpass2').value){$('lerr').textContent='Les mots de passe sont différents.';return}
+  const s=crypto.randomUUID();u={id:Math.max(0,...db.Utilisateurs.map(r=>Number(r.id)||0))+1,login:nom,nom,role:comptes().length?'Utilisateur':'Admin',sel:s,hash:await hacher(mdp,s)};
+  db.Utilisateurs.push(u);save();
+ }else{
+  u=comptes().find(x=>String(x.login).toLowerCase()===nom.toLowerCase());
+  if(!u||await hacher(mdp,u.sel)!==u.hash){$('lerr').textContent='Nom ou mot de passe incorrect.';return}
+ }
+ const principal=comptes().find(x=>x.role==='Admin');
+ let d=store.data[u.id];if(!d&&store.ancien&&principal&&principal.id===u.id){d=store.ancien;delete store.ancien}
+ const users=db.Utilisateurs;db=clean(d);db.Utilisateurs=users;moi=u;save();$('login').hidden=true;app().forEach(x=>{x.inert=false;x.style.visibility=''});
+ render();$('status').textContent='Connecté : '+u.login+' ('+u.role+')';passage();
+};
+$('bOut').onclick=verrouiller;
+verrouiller();
+</script></body></html>
